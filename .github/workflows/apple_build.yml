@@ -188,22 +188,38 @@ jobs:
 
       # The one saved Apple Development certificate, as the iPhone job
       # (2026-12-20): Xcode signs with it and makes no new one (Apple's limit).
-      - name: Saved development certificate
+      - name: Saved certificates
         env:
           P12: ${{ secrets.IOS_DEV_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.IOS_DEV_P12_PASSWORD }}
+          DEVID: ${{ secrets.MAC_DEVID_P12_BASE64 }}
+          DEVID_PASSWORD: ${{ secrets.MAC_DEVID_P12_PASSWORD }}
         run: |
-          if [ -z "$P12" ]; then echo "No IOS_DEV_P12_BASE64 secret: Xcode makes its own."; exit 0; fi
           KC="$RUNNER_TEMP/truly.keychain-db"
           KCP=$(openssl rand -hex 16)
-          echo "$P12" | base64 --decode > "$RUNNER_TEMP/dev.p12"
           security create-keychain -p "$KCP" "$KC"
           security set-keychain-settings -lut 21600 "$KC"
           security unlock-keychain -p "$KCP" "$KC"
-          security import "$RUNNER_TEMP/dev.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          if [ -n "$P12" ]; then
+            echo "$P12" | base64 --decode > "$RUNNER_TEMP/dev.p12"
+            security import "$RUNNER_TEMP/dev.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          else
+            echo "No IOS_DEV_P12_BASE64 secret: Xcode makes its own."
+          fi
+          # The Developer ID Application certificate (2026-12-20): only the
+          # Account Holder can make one, so it is made once at
+          # developer.apple.com and sent by apple_build.ps1
+          # (tools/apple/asc_devid_cert.py); cloud signing cannot make it.
+          if [ -n "$DEVID" ]; then
+            echo "$DEVID" | base64 --decode > "$RUNNER_TEMP/devid.p12"
+            security import "$RUNNER_TEMP/devid.p12" -P "$DEVID_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          else
+            echo "No MAC_DEVID_P12_BASE64 secret: the download cannot be signed."
+          fi
           security set-key-partition-list -S apple-tool:,apple: -k "$KCP" "$KC" > /dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          rm -f "$RUNNER_TEMP/dev.p12"
+          rm -f "$RUNNER_TEMP/dev.p12" "$RUNNER_TEMP/devid.p12"
+          security find-identity -v -p codesigning "$KC" | sed -E 's/[0-9A-F]{40}/<id>/'
 
       # Writes Generated.xcconfig (version, build number, a kernel build's
       # obfuscation) and the Podfile, whose platform is set to macOS 12.
@@ -252,7 +268,8 @@ jobs:
           <plist version="1.0"><dict>
             <key>method</key><string>developer-id</string>
             <key>teamID</key><string>$TEAM</string>
-            <key>signingStyle</key><string>automatic</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Developer ID Application</string>
           </dict></plist>
           EOF
           xcodebuild -exportArchive -archivePath build/direct.xcarchive \
