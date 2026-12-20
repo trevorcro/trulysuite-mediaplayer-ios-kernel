@@ -1,0 +1,17 @@
+// Application-level settings for the Runner target.
+//
+// This may be replaced with something auto-generated from metadata (e.g., pubspec.yaml) in the
+// future. If not, the values below would default to using the project name when this becomes a
+// 'flutter create' template.
+
+// The application's name. By default this is also the title of the Flutter window.
+// Its store name (2026-12-20, the Mac version: the user, "add macOS builds
+// using the same technique as windows and linux"), as on the iPhone.
+PRODUCT_NAME = Music Player by Truly Suite
+
+// The application's bundle identifier: the iPhone app's, so one App Store
+// record holds both (universal purchase).
+PRODUCT_BUNDLE_IDENTIFIER = com.trulysuite.mediaplayer
+
+// The copyright displayed in application information
+PRODUCT_COPYRIGHT = Copyright © 2026 Truly Suite. All rights reserved.

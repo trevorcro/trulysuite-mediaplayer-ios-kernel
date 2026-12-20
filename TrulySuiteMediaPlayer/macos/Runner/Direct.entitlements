@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The download from trulysuite.com (2026-12-20, the user chose both the
+     download and the store): not sandboxed, so it plays music and videos
+     from any folder; hardened runtime and notarized. The build copies this
+     over Release.entitlements (tools/apple/apple_build.yml). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+</dict>
+</plist>

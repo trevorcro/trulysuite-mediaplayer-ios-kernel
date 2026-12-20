@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Mac App Store build (2026-12-20, the user chose both the download
+     and the store): sandboxed, so it plays what the user opens and the
+     Music and Movies folders. No network: the Media Player has no internet.
+     The download from trulysuite.com is Direct.entitlements, swapped in by
+     the build (tools/apple/apple_build.yml). -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
+	<key>com.apple.security.assets.music.read-only</key>
+	<true/>
+	<key>com.apple.security.assets.movies.read-only</key>
+	<true/>
+</dict>
+</plist>
