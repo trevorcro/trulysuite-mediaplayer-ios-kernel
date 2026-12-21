@@ -28,7 +28,8 @@
 #     TrulySuite-<name>-macOS.dmg (the main download), .zip and, with the
 #     Developer ID Installer certificate, .pkg (2026-12-20).
 #   - mac_store: the Mac App Store build: sandboxed (Release.entitlements),
-#     an installer .pkg, uploaded to App Store Connect when upload is on.
+#     an installer .pkg, uploaded to App Store Connect only when mac_upload
+#     is on (never by default, 2026-12-21).
 #   - iphone: the iPhone/iPad build (TrulySuite-<name>-iOS.ipa), uploaded
 #     to App Store Connect (and so TestFlight) when upload is on; and an ad
 #     hoc .ipa (registered iPhones) PUBLISHED on trulysuite.com with its
@@ -69,7 +70,14 @@ on:
         default: true
       # An upload is a deploy: only when the user asks.
       upload:
-        description: Upload the store builds to App Store Connect
+        description: Upload the iPhone store build to App Store Connect
+        type: boolean
+        default: false
+      # The Mac App Store .pkg has its own switch (2026-12-21): TestFlight is
+      # the iPhone's default, but a Mac App Store upload is only when the
+      # user asks (apple_build.ps1 -MacUpload).
+      mac_upload:
+        description: Upload the Mac App Store build to App Store Connect
         type: boolean
         default: false
       # Build number = this + the repo's run number. A kernel repo
@@ -238,6 +246,9 @@ jobs:
         run: |
           flutter build macos --config-only --release --no-tree-shake-icons $TRULY_OBFUSCATE \
             --build-number=$BUILD_NUMBER || true
+          # zstandard_macos's pod (Camera, CocoaPods) wants zstandard_native
+          # by that name, as the iPhone's (2026-12-21).
+          bash "$GITHUB_WORKSPACE/.github/scripts/link_zstd.sh"
           if [ -f macos/Podfile ]; then
             sed -i '' "s/^platform :osx.*/platform :osx, '12.0'/" macos/Podfile
             (cd macos && pod install --repo-update)
@@ -382,7 +393,7 @@ jobs:
           TEAM: ${{ secrets.IOS_TEAM_ID }}
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
-          UPLOAD: ${{ inputs.upload }}
+          UPLOAD: ${{ inputs.mac_upload }}
           NAME: ${{ inputs.name }}
         run: |
           DEST=export; [ "$UPLOAD" = "true" ] && DEST=upload
