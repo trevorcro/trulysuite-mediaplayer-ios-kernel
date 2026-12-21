@@ -24,8 +24,9 @@
 #
 # Makes, as asked:
 #   - mac_direct: the Mac download for trulysuite.com: not sandboxed
-#     (Direct.entitlements), Developer ID signed, notarized and stapled,
-#     zipped (TrulySuite-<name>-macOS.zip).
+#     (Direct.entitlements), Developer ID signed, notarized and stapled, as
+#     TrulySuite-<name>-macOS.dmg (the main download), .zip and, with the
+#     Developer ID Installer certificate, .pkg (2026-12-20).
 #   - mac_store: the Mac App Store build: sandboxed (Release.entitlements),
 #     an installer .pkg, uploaded to App Store Connect when upload is on.
 #   - iphone: the iPhone/iPad build (TrulySuite-<name>-iOS.ipa), uploaded
@@ -194,6 +195,8 @@ jobs:
           P12_PASSWORD: ${{ secrets.IOS_DEV_P12_PASSWORD }}
           DEVID: ${{ secrets.MAC_DEVID_P12_BASE64 }}
           DEVID_PASSWORD: ${{ secrets.MAC_DEVID_P12_PASSWORD }}
+          INSTALLER: ${{ secrets.MAC_INSTALLER_P12_BASE64 }}
+          INSTALLER_PASSWORD: ${{ secrets.MAC_INSTALLER_P12_PASSWORD }}
         run: |
           KC="$RUNNER_TEMP/truly.keychain-db"
           KCP=$(openssl rand -hex 16)
@@ -216,9 +219,17 @@ jobs:
           else
             echo "No MAC_DEVID_P12_BASE64 secret: the download cannot be signed."
           fi
+          # The Developer ID Installer certificate signs the .pkg download
+          # (2026-12-20); without it the .pkg is left out.
+          if [ -n "$INSTALLER" ]; then
+            echo "$INSTALLER" | base64 --decode > "$RUNNER_TEMP/installer.p12"
+            security import "$RUNNER_TEMP/installer.p12" -P "$INSTALLER_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          else
+            echo "No MAC_INSTALLER_P12_BASE64 secret: no .pkg download."
+          fi
           security set-key-partition-list -S apple-tool:,apple: -k "$KCP" "$KC" > /dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          rm -f "$RUNNER_TEMP/dev.p12" "$RUNNER_TEMP/devid.p12"
+          rm -f "$RUNNER_TEMP/dev.p12" "$RUNNER_TEMP/devid.p12" "$RUNNER_TEMP/installer.p12"
           security find-identity -v -p codesigning "$KC" | sed -E 's/[0-9A-F]{40}/<id>/'
 
       # Writes Generated.xcconfig (version, build number, a kernel build's
@@ -284,6 +295,44 @@ jobs:
           xcrun stapler staple "$APP"
           mkdir -p "$GITHUB_WORKSPACE/out"
           ditto -c -k --keepParent "$APP" "$GITHUB_WORKSPACE/out/TrulySuite-$NAME-macOS.zip"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
+      # The download in three forms (the user, 2026-12-20: "make the mac
+      # download a dmg and zip and pkg - dmg should be the primary
+      # download"): the .zip above; a disk image (the app beside a link to
+      # Applications, to drag onto it), signed with the Developer ID
+      # Application certificate, notarized and stapled; and, when the
+      # Developer ID Installer certificate is there, an installer .pkg
+      # putting the app in /Applications, signed, notarized and stapled.
+      - name: Disk image and installer (download)
+        if: ${{ inputs.mac_direct }}
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          NAME: ${{ inputs.name }}
+        run: |
+          OUT="$GITHUB_WORKSPACE/out"
+          VOL=$(basename "$APP" .app)
+          STAGE="$RUNNER_TEMP/dmg"; rm -rf "$STAGE"; mkdir -p "$STAGE"
+          ditto "$APP" "$STAGE/$(basename "$APP")"
+          ln -s /Applications "$STAGE/Applications"
+          DMG="$OUT/TrulySuite-$NAME-macOS.dmg"
+          hdiutil create -volname "$VOL" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+          codesign --force --sign "Developer ID Application" --timestamp "$DMG"
+          xcrun notarytool submit "$DMG" --wait \
+            --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$KEY_ID" --issuer "$ISSUER"
+          xcrun stapler staple "$DMG"
+          if security find-identity -v | grep -q "Developer ID Installer"; then
+            PKG="$OUT/TrulySuite-$NAME-macOS.pkg"
+            productbuild --component "$APP" /Applications \
+              --sign "Developer ID Installer" --timestamp "$PKG"
+            xcrun notarytool submit "$PKG" --wait \
+              --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$KEY_ID" --issuer "$ISSUER"
+            xcrun stapler staple "$PKG"
+          else
+            echo "No Developer ID Installer certificate: no .pkg (asc_devid_cert.py --installer)."
+          fi
+          ls -l "$OUT"
 
       # The notarized download published on trulysuite.com (2026-12-20, as
       # every GitHub build since 2026-12-18, build rule 16): upload_build.sh,
@@ -301,7 +350,12 @@ jobs:
           BUILD_PUBLISH: ${{ inputs.publish }}
         run: |
           PUB="$RUNNER_TEMP/publish-mac"; rm -rf "$PUB"; mkdir -p "$PUB"
-          cp "$GITHUB_WORKSPACE/out/TrulySuite-$NAME-macOS.zip" "$PUB/"
+          # The .dmg (the main download), the .zip and, when made, the .pkg.
+          for f in dmg zip pkg; do
+            if [ -f "$GITHUB_WORKSPACE/out/TrulySuite-$NAME-macOS.$f" ]; then
+              cp "$GITHUB_WORKSPACE/out/TrulySuite-$NAME-macOS.$f" "$PUB/"
+            fi
+          done
           bash "$GITHUB_WORKSPACE/.github/scripts/upload_build.sh" "$PUB" "$SHORT" macos "${{ github.run_id }}" "$BUILD_NUMBER"
 
       # ------------------------------------------- the Mac App Store
